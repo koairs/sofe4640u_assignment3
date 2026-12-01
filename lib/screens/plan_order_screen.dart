@@ -9,14 +9,18 @@ import '../utils/formatters.dart';
 
 /// Lets the user enter a target cost, pick a date and select food items
 /// without going over the target, then save it as an order plan.
+/// If [editingPlan] is given, the screen edits that plan instead.
 class PlanOrderScreen extends StatefulWidget {
-  const PlanOrderScreen({super.key});
+  final OrderPlan? editingPlan;
+
+  const PlanOrderScreen({super.key, this.editingPlan});
 
   @override
   State<PlanOrderScreen> createState() => _PlanOrderScreenState();
 }
 
 class _PlanOrderScreenState extends State<PlanOrderScreen> {
+  final _db = DatabaseHelper.instance;
   final _targetController = TextEditingController();
   final Set<int> _selectedIds = {};
   List<FoodItem> _items = [];
@@ -24,24 +28,41 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   bool _loading = true;
   bool _saving = false;
 
+  bool get _isEditing => widget.editingPlan != null;
+
   @override
   void initState() {
     super.initState();
-    debugPrint('PlanOrder initState');
+    debugPrint('PlanOrder initState (editing: $_isEditing)');
+
+    // In edit mode, pre-fill the form with the plan being edited.
+    final plan = widget.editingPlan;
+    if (plan != null) {
+      _targetController.text = plan.targetCost.toStringAsFixed(2);
+      _date = DateTime.parse(plan.date); // parses yyyy-MM-dd
+      _selectedIds.addAll(plan.itemIds);
+    }
+
+    // Reload the item list whenever the menu is changed.
+    _db.foodItemsChanged.addListener(_loadItems);
     _loadItems();
   }
 
   @override
   void dispose() {
+    _db.foodItemsChanged.removeListener(_loadItems);
     _targetController.dispose();
     super.dispose();
   }
 
   Future<void> _loadItems() async {
-    final items = await DatabaseHelper.instance.getAllFoodItems();
+    final items = await _db.getAllFoodItems();
     if (!mounted) return;
     setState(() {
       _items = items;
+      // Drop any selected item that was deleted from the menu.
+      final existingIds = items.map((item) => item.id).toSet();
+      _selectedIds.removeWhere((id) => !existingIds.contains(id));
       _loading = false;
     });
   }
@@ -114,7 +135,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     });
   }
 
-  /// Asks before overwriting a plan that already exists for the same date.
+  /// Asks before overwriting a different plan that already uses this date.
   Future<bool> _confirmReplace(String dateText) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -136,8 +157,10 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     return confirmed == true;
   }
 
-  /// Validates the inputs, then saves the plan to the order_plans table.
-  /// If a plan already exists for that date, the user can replace it.
+  /// Validates the inputs, then saves the plan.
+  /// - New plan: inserts it (or replaces the plan already on that date).
+  /// - Editing: updates the plan; if its date was moved onto another
+  ///   plan's date, that other plan is replaced.
   Future<void> _savePlan() async {
     final target = _targetCost;
     if (target == null || target <= 0) {
@@ -159,23 +182,37 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
 
     setState(() => _saving = true);
     try {
-      final db = DatabaseHelper.instance;
       final dateText = formatDate(_date!);
       final itemIds = _selectedIds.toList()..sort();
-      final existing = await db.getOrderPlanByDate(dateText);
-      if (!mounted) return;
+      final editing = widget.editingPlan;
 
-      if (existing != null) {
+      // Is a *different* plan already saved on this date?
+      final existing = await _db.getOrderPlanByDate(dateText);
+      if (!mounted) return;
+      final conflict = existing != null && existing.id != editing?.id;
+      if (conflict) {
         final replace = await _confirmReplace(dateText);
         if (!replace) return;
-        await db.updateOrderPlan(OrderPlan(
-          id: existing.id,
+      }
+
+      if (editing != null) {
+        // Remove the other plan first, because each date must be unique.
+        if (conflict) await _db.deleteOrderPlan(existing!.id!);
+        await _db.updateOrderPlan(OrderPlan(
+          id: editing.id,
+          date: dateText,
+          targetCost: target,
+          itemIds: itemIds,
+        ));
+      } else if (conflict) {
+        await _db.updateOrderPlan(OrderPlan(
+          id: existing!.id,
           date: dateText,
           targetCost: target,
           itemIds: itemIds,
         ));
       } else {
-        await db.insertOrderPlan(OrderPlan(
+        await _db.insertOrderPlan(OrderPlan(
           date: dateText,
           targetCost: target,
           itemIds: itemIds,
@@ -184,8 +221,12 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
 
       debugPrint('saved plan for $dateText: $itemIds');
       if (!mounted) return;
-      _showMessage('Order plan saved for $dateText');
-      _clearAll();
+      if (_isEditing) {
+        Navigator.pop(context, true); // back to Saved Plans
+      } else {
+        _showMessage('Order plan saved for $dateText');
+        _clearAll();
+      }
     } catch (e) {
       debugPrint('save failed: $e');
       if (mounted) _showMessage('Could not save the plan: $e');
@@ -198,13 +239,14 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Plan an Order'),
+        title: Text(_isEditing ? 'Edit Order Plan' : 'Plan an Order'),
         actions: [
-          IconButton(
-            tooltip: 'Clear',
-            icon: const Icon(Icons.refresh),
-            onPressed: _clearAll,
-          ),
+          if (!_isEditing)
+            IconButton(
+              tooltip: 'Clear',
+              icon: const Icon(Icons.refresh),
+              onPressed: _clearAll,
+            ),
         ],
       ),
       body: _loading
@@ -284,7 +326,8 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
             ),
             if (target != null && !overBudget)
               Text('Remaining: ${formatCost(target - total)}'),
-            // Shown if the user lowers the target below the current total.
+            // Shown if the target is lowered (or an item's price raised)
+            // so the selection no longer fits.
             if (overBudget)
               Text(
                 'Over target. Remove some items or raise the target.',
@@ -316,6 +359,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   }
 
   Widget _buildSaveButton() {
+    final label = _isEditing ? 'Update Order Plan' : 'Save Order Plan';
     return SafeArea(
       top: false,
       child: Padding(
@@ -325,7 +369,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
           child: FilledButton.icon(
             onPressed: _saving ? null : _savePlan,
             icon: const Icon(Icons.save),
-            label: Text(_saving ? 'Saving...' : 'Save Order Plan'),
+            label: Text(_saving ? 'Saving...' : label),
           ),
         ),
       ),

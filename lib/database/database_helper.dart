@@ -23,6 +23,10 @@ class DatabaseHelper {
   /// so screens that show plans know to reload.
   final ValueNotifier<int> plansChanged = ValueNotifier(0);
 
+  /// Bumped whenever a food item is added, changed or deleted,
+  /// so screens that show the menu know to reload.
+  final ValueNotifier<int> foodItemsChanged = ValueNotifier(0);
+
   /// Returns the open database, opening (and creating) it on first use.
   Future<Database> get database async {
     _database ??= await _openDatabase();
@@ -143,5 +147,43 @@ class DatabaseHelper {
       limit: 1,
     );
     return rows.isEmpty ? null : OrderPlan.fromMap(rows.first);
+  }
+  /// Adds a new food item and returns its new id.
+  Future<int> insertFoodItem(FoodItem item) async {
+    final db = await database;
+    final id = await db.insert(tableFoodItems, item.toMap());
+    foodItemsChanged.value++;
+    return id;
+  }
+
+  /// Updates an existing food item (matched by id).
+  Future<int> updateFoodItem(FoodItem item) async {
+    final db = await database;
+    final count = await db.update(
+      tableFoodItems,
+      item.toMap(),
+      where: 'id = ?',
+      whereArgs: [item.id],
+    );
+    foodItemsChanged.value++;
+    return count;
+  }
+
+  /// Deletes a food item by id.
+  Future<int> deleteFoodItem(int id) async {
+    final db = await database;
+    final count =
+    await db.delete(tableFoodItems, where: 'id = ?', whereArgs: [id]);
+    foodItemsChanged.value++;
+    return count;
+  }
+
+  /// Deletes an order plan by id.
+  Future<int> deleteOrderPlan(int id) async {
+    final db = await database;
+    final count =
+    await db.delete(tableOrderPlans, where: 'id = ?', whereArgs: [id]);
+    plansChanged.value++;
+    return count;
   }
 }
