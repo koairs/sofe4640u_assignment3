@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application
-        android:label="sofe4640y_assignment3"
+        android:label="Red Lobster Orders"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
