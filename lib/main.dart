@@ -1,6 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
-import 'screens/menu_screen.dart';
+import 'screens/home_shell.dart';
 import 'theme.dart';
 
 void main() {
@@ -17,7 +17,7 @@ class RedLobsterApp extends StatelessWidget {
       title: 'Red Lobster Orders',
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
-      home: const MenuScreen(),
+      home: const HomeShell(),
     );
   }
 }

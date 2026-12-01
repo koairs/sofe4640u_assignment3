@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Brand colours used throughout the app (Red Lobster-inspired).
 class AppColors {
