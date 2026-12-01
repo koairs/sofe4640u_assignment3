@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'menu_screen.dart';
 import 'plan_order_screen.dart';
+import 'saved_plans_screen.dart';
 
 /// Holds the bottom navigation bar and switches between the main screens.
 class HomeShell extends StatefulWidget {
@@ -19,6 +20,7 @@ class _HomeShellState extends State<HomeShell> {
   static const _screens = [
     MenuScreen(),
     PlanOrderScreen(),
+    SavedPlansScreen(),
   ];
 
   @override
@@ -40,6 +42,10 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(Icons.edit_calendar),
             label: 'Plan Order',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long),
+            label: 'Saved Plans',
           ),
         ],
       ),

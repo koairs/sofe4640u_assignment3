@@ -1,6 +1,7 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/order_plan.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/food_item.dart';
 
@@ -17,6 +18,10 @@ class DatabaseHelper {
   static const tableOrderPlans = 'order_plans';
 
   Database? _database;
+
+  /// Bumped whenever an order plan is added, changed or deleted,
+  /// so screens that show plans know to reload.
+  final ValueNotifier<int> plansChanged = ValueNotifier(0);
 
   /// Returns the open database, opening (and creating) it on first use.
   Future<Database> get database async {
@@ -100,22 +105,34 @@ class DatabaseHelper {
     return rows.map(FoodItem.fromMap).toList();
   }
   /// Saves a new order plan and returns its new id.
+  /// Saves a new order plan and returns its new id.
   Future<int> insertOrderPlan(OrderPlan plan) async {
     final db = await database;
-    return db.insert(tableOrderPlans, plan.toMap());
+    final id = await db.insert(tableOrderPlans, plan.toMap());
+    plansChanged.value++;
+    return id;
   }
 
   /// Overwrites an existing order plan (matched by id).
   Future<int> updateOrderPlan(OrderPlan plan) async {
     final db = await database;
-    return db.update(
+    final count = await db.update(
       tableOrderPlans,
       plan.toMap(),
       where: 'id = ?',
       whereArgs: [plan.id],
     );
+    plansChanged.value++;
+    return count;
   }
 
+  /// Returns every order plan, newest date first.
+  /// Dates are stored as yyyy-MM-dd text, so sorting the text sorts by date.
+  Future<List<OrderPlan>> getAllOrderPlans() async {
+    final db = await database;
+    final rows = await db.query(tableOrderPlans, orderBy: 'date DESC');
+    return rows.map(OrderPlan.fromMap).toList();
+  }
   /// Returns the order plan for a date (yyyy-MM-dd), or null if there is none.
   Future<OrderPlan?> getOrderPlanByDate(String date) async {
     final db = await database;
