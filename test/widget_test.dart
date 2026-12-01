@@ -1,9 +1,10 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sofe4640u_assignment3/main.dart';
+import 'package:sofe4640u_assignment3/theme.dart';
 
 void main() {
-  testWidgets('Home screen shows the app name', (tester) async {
-    await tester.pumpWidget(const RedLobsterApp());
-    expect(find.text('Red Lobster Orders'), findsWidgets);
+  testWidgets('App logo shows the seafood icon', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: AppLogo())));
+    expect(find.byIcon(Icons.set_meal), findsOneWidget);
   });
 }
