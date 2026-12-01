@@ -1,5 +1,6 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
+import '../models/order_plan.dart';
 
 import '../models/food_item.dart';
 
@@ -97,5 +98,33 @@ class DatabaseHelper {
     final db = await database;
     final rows = await db.query(tableFoodItems, orderBy: 'id ASC');
     return rows.map(FoodItem.fromMap).toList();
+  }
+  /// Saves a new order plan and returns its new id.
+  Future<int> insertOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    return db.insert(tableOrderPlans, plan.toMap());
+  }
+
+  /// Overwrites an existing order plan (matched by id).
+  Future<int> updateOrderPlan(OrderPlan plan) async {
+    final db = await database;
+    return db.update(
+      tableOrderPlans,
+      plan.toMap(),
+      where: 'id = ?',
+      whereArgs: [plan.id],
+    );
+  }
+
+  /// Returns the order plan for a date (yyyy-MM-dd), or null if there is none.
+  Future<OrderPlan?> getOrderPlanByDate(String date) async {
+    final db = await database;
+    final rows = await db.query(
+      tableOrderPlans,
+      where: 'date = ?',
+      whereArgs: [date],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : OrderPlan.fromMap(rows.first);
   }
 }

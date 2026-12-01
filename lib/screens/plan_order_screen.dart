@@ -3,11 +3,12 @@ import 'package:flutter/services.dart';
 
 import '../database/database_helper.dart';
 import '../models/food_item.dart';
+import '../models/order_plan.dart';
 import '../theme.dart';
 import '../utils/formatters.dart';
 
-/// Lets the user enter a target cost, pick a date and select food items,
-/// without letting the total go over the target.
+/// Lets the user enter a target cost, pick a date and select food items
+/// without going over the target, then save it as an order plan.
 class PlanOrderScreen extends StatefulWidget {
   const PlanOrderScreen({super.key});
 
@@ -21,6 +22,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
   List<FoodItem> _items = [];
   DateTime? _date;
   bool _loading = true;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -112,6 +114,86 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
     });
   }
 
+  /// Asks before overwriting a plan that already exists for the same date.
+  Future<bool> _confirmReplace(String dateText) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Replace plan?'),
+        content: Text('A plan for $dateText already exists. Replace it?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  /// Validates the inputs, then saves the plan to the order_plans table.
+  /// If a plan already exists for that date, the user can replace it.
+  Future<void> _savePlan() async {
+    final target = _targetCost;
+    if (target == null || target <= 0) {
+      _showMessage('Enter a target cost first');
+      return;
+    }
+    if (_date == null) {
+      _showMessage('Pick a date first');
+      return;
+    }
+    if (_selectedIds.isEmpty) {
+      _showMessage('Select at least one item');
+      return;
+    }
+    if (toCents(_total) > toCents(target)) {
+      _showMessage('Your selection is over the target cost');
+      return;
+    }
+
+    setState(() => _saving = true);
+    try {
+      final db = DatabaseHelper.instance;
+      final dateText = formatDate(_date!);
+      final itemIds = _selectedIds.toList()..sort();
+      final existing = await db.getOrderPlanByDate(dateText);
+      if (!mounted) return;
+
+      if (existing != null) {
+        final replace = await _confirmReplace(dateText);
+        if (!replace) return;
+        await db.updateOrderPlan(OrderPlan(
+          id: existing.id,
+          date: dateText,
+          targetCost: target,
+          itemIds: itemIds,
+        ));
+      } else {
+        await db.insertOrderPlan(OrderPlan(
+          date: dateText,
+          targetCost: target,
+          itemIds: itemIds,
+        ));
+      }
+
+      debugPrint('saved plan for $dateText: $itemIds');
+      if (!mounted) return;
+      _showMessage('Order plan saved for $dateText');
+      _clearAll();
+    } catch (e) {
+      debugPrint('save failed: $e');
+      if (mounted) _showMessage('Could not save the plan: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -133,6 +215,7 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
           _buildSummary(),
           const Divider(height: 1),
           Expanded(child: _buildItemList()),
+          _buildSaveButton(),
         ],
       ),
     );
@@ -229,6 +312,23 @@ class _PlanOrderScreenState extends State<PlanOrderScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _buildSaveButton() {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _saving ? null : _savePlan,
+            icon: const Icon(Icons.save),
+            label: Text(_saving ? 'Saving...' : 'Save Order Plan'),
+          ),
+        ),
+      ),
     );
   }
 }
